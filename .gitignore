@@ -1,0 +1,25 @@
+# dependencies
+/node_modules
+
+# Next.js
+/.next
+/out
+
+# test output
+/coverage
+/playwright-report
+/test-results
+
+# RepoReady runtime data
+/.repo-ready
+
+# local environment and logs
+.env
+.env.local
+.env.*.local
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

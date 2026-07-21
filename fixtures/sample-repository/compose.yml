@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: repoready
+      POSTGRES_USER: repoready
+      POSTGRES_PASSWORD: repoready
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repoready -d repoready"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
