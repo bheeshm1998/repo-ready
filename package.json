@@ -16,6 +16,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "verify:sample": "vitest run --config vitest.integration.config.ts",
+    "verify:ai": "vitest run --config vitest.live.config.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

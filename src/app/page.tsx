@@ -3,7 +3,7 @@ import { CheckIcon } from "@/components/icons";
 import { JobForm } from "@/components/job-form";
 
 const proofPoints = [
-  "Follows committed setup instructions",
+  "Reads the setup instructions you actually committed",
   "Recovers with bounded, visible actions",
   "Backs every diagnosis with evidence",
 ];
@@ -26,7 +26,7 @@ export default function HomePage() {
         <JobForm />
 
         <p className="support-note" id="support-note">
-          Supports public Node.js repositories using npm or pnpm. The MVP executes the bundled sample in a controlled runner.
+          Any public GitHub repository gets a read-only onboarding review. The bundled sample is additionally executed and health-verified in a controlled runner.
         </p>
       </section>
 

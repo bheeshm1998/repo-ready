@@ -1,17 +1,25 @@
 # RepoReady
 
-RepoReady is an AI developer-onboarding verifier. It inspects a repository's setup guidance, attempts the documented workflow in a controlled runner, recovers only through fixed allowlisted actions, verifies the real health endpoint, and produces an evidence-backed readiness report and README patch.
+RepoReady is an AI developer-onboarding verifier. It reads the setup guidance a repository actually committed, diagnoses the obstacles a newcomer would hit, and — for repositories it can safely execute — follows the documented workflow in a controlled runner until a real health check passes.
 
-The MVP deliberately optimizes for one deterministic path: the bundled Node.js/PostgreSQL sample. Public GitHub URLs can be submitted and validated, but arbitrary repositories are reported as unsupported and are never executed.
+Two paths, one product:
+
+| Path | What happens | Claim it makes |
+| --- | --- | --- |
+| **Any public GitHub repository** | Shallow read-only clone, bounded static analysis, GPT-5.6 diagnosis grounded in committed evidence, suggested documentation patch. No code from the repository is ever executed. | "Here are the onboarding gaps your files prove." |
+| **Bundled sample repository** | Everything above, plus allowlisted execution: install, documented startup, bounded recovery, PostgreSQL via Docker Compose, migration, and a nonce-verified `/health` response. | "A newcomer can run this — verified, with evidence." |
+
+RepoReady never reports success it did not observe, and it never treats a legitimate prerequisite (an API key, a database, a GPU) as a repository defect.
 
 ## Prerequisites
 
-- Node.js 20.9 or newer (Node 20 LTS or newer is recommended)
+- Node.js 20.9 or newer
 - npm 10 or newer
-- Docker Engine or Docker Desktop with the Compose v2 plugin
-- Ports `3001` and `55432` available for the temporary sample application and PostgreSQL service
+- Git (used for the read-only shallow clone of public repositories)
+- Docker Engine or Docker Desktop with the Compose v2 plugin — required only for the executed sample path
+- Ports `3001`, `55432`, and `3210` available
 
-The verified development platform is Windows 11 with Docker Desktop. The source also uses cross-platform Node process APIs and Docker Compose and is intended to work on current macOS and Linux hosts with the prerequisites above. A hosted/serverless deployment is not supported because the verified workflow requires a persistent local process and Docker access.
+The verified development platform is Windows 11 with Docker Desktop. The source uses cross-platform Node process APIs and resolves npm from both the Windows and POSIX installation layouts, so it is intended to work on current macOS and Linux hosts. Hosted serverless deployment is not supported: the executed path needs a persistent local process and Docker access.
 
 ## Install and run
 
@@ -20,140 +28,153 @@ npm ci
 npm run demo
 ```
 
-`npm run demo` performs preflight checks and starts RepoReady at [http://127.0.0.1:3210](http://127.0.0.1:3210). No credential is needed for the canonical workflow.
+`npm run demo` runs preflight checks and starts RepoReady at [http://127.0.0.1:3210](http://127.0.0.1:3210). No credential is required — with `OPENAI_API_KEY` set, GPT-5.6 additionally plans the bounded recovery actions and refines the report wording.
 
-To rehearse the two-minute demo:
+### The two-minute demo
 
 1. Open RepoReady and choose **Try sample repository**.
 2. Review the documented, inferred, and missing setup facts.
-3. Select **Start onboarding verification**.
-4. Watch the ordered timeline expose the missing environment step, omitted PostgreSQL and migration steps, and incorrect documented port.
-5. Confirm that `/health` succeeds on port 3001 and that the optional AI key remains non-blocking.
-6. Review the readiness conclusion, before/after metrics, evidence-backed findings, and suggested README patch.
-7. Refresh the page to demonstrate that the completed report persists.
-
-The runner creates a unique temporary copy, uses a unique Compose project, and cleans up its process, container, network, volume, and workspace when the run ends.
+3. Select **Start verification**.
+4. Watch the timeline: the capability check, the GPT-5.6 recovery plan (and any action RepoReady re-inserted because evidence demanded it), the documented startup failing on a missing `DATABASE_URL`, the bounded recovery steps, and `/health` returning HTTP 200 with a matching run token.
+5. Review the readiness conclusion, before/after metrics, evidence-backed findings, and the suggested README patch.
+6. Refresh the page to show the report persists.
+7. Paste **any public GitHub repository** into the URL field for a read-only onboarding review of a repository RepoReady has never seen.
 
 ## What the sample proves
 
-The bundled fixture is a real Node 20 service backed by PostgreSQL 16. Its README intentionally omits required onboarding details and incorrectly says the app uses port 3000. RepoReady:
+The bundled fixture is a real Node 20 service backed by PostgreSQL 16. Its README intentionally omits required steps and claims the wrong port. RepoReady:
 
 - discovers repository evidence without inventing facts;
-- attempts the incomplete documented startup and captures the expected failure;
-- applies only fixed setup actions for `.env`, the declared Compose service, and the existing migration script;
-- verifies that port 3000 fails and port 3001 succeeds;
-- requires a real HTTP 200 from `/health` with a live database connection before claiming success;
+- attempts the documented startup and captures the expected failure;
+- applies only allowlisted recovery actions for `.env`, the declared Compose service, and the existing migration script;
+- requires a real HTTP 200 from `/health` **carrying this run's token**, so a stray process on port 3001 can never be mistaken for success;
 - distinguishes the optional `OPENAI_API_KEY` from required setup defects;
-- generates a valid unified diff that corrects the sample README.
+- generates a unified diff that `git apply` accepts against the sample README.
 
-The expected final conclusion is **Documentation gap — Core application verified after onboarding corrections.**
+The expected conclusion is **Documentation gap — core application verified after 4 onboarding corrections.**
 
 ## Architecture
 
 ```text
 Next.js UI and job API
         │
-        ├── bounded static analyzer ──> evidence-backed repository facts
+        ├── bounded static analyzer ──> typed repository signals + file evidence
         │
         ├── atomic filesystem job store (`.repo-ready/jobs`)
         │
-        └── fixed sample state machine
-                ├── allowlisted process runner (`shell: false`)
-                ├── temporary fixture workspace
-                ├── Docker Compose PostgreSQL
-                └── HTTP health probe
-                         │
-                         └── deterministic report + README diff
-                                  └── optional GPT-5.6 wording refinement
+        ├── review runner (any public repo)        └── sample runner (executed)
+        │     ├── git clone --depth 1 (read-only)        ├── allowlisted process runner (`shell: false`)
+        │     └── static analysis only                   ├── GPT-5.6 bounded plan → allowlist enum
+        │                                                ├── Docker Compose PostgreSQL
+        │                                                └── nonce-verified HTTP health probe
+        │
+        └── deterministic report engine
+              ├── findings derived from signals + observed events
+              ├── unified diff generated from the real README
+              └── optional GPT-5.6 wording refinement (grounding-checked)
 ```
 
-Important implementation boundaries:
+Implementation boundaries that matter:
 
-- Analysis reads only a fixed file allowlist with a 512 KiB per-file limit.
-- Command selection is application code, not model output. Every executable and argument list is fixed and spawned without a shell.
-- Execution output is time-bounded, size-bounded, sanitized, redacted, and persisted as evidence.
-- Every finding must reference real file, command, process, or network evidence and pass Zod validation.
-- Job records are written atomically to the local filesystem so result-page refreshes and local server restarts retain them.
-- The browser polls persisted state; there is no SSE, WebSocket, or fake terminal stream.
-- The deterministic report is authoritative. AI cannot change readiness, classifications, severity, evidence, metrics, or the patch.
+- **Nothing from a cloned repository is executed.** Only the bundled sample enters the runner.
+- **Command selection is application code.** Every executable and argument list is fixed and spawned without a shell. The model chooses from an enum of action identifiers, never a command string.
+- **The model cannot drop a required step.** `reconcilePlan` re-inserts any action the repository's own evidence proves is necessary and records that it did so.
+- **Findings are derived, not written in advance.** Each rule reads typed analysis signals plus observed timeline events and is dropped entirely if its evidence records do not resolve.
+- **The patch is generated from the actual README** with a real LCS unified diff, not a canned string.
+- **GPT-5.6 may only rewrite wording.** Readiness status, categories, severities, evidence, metrics, and the patch are deterministic. A refined conclusion is rejected if it contradicts the verdict, and the deterministic wording stays visible in the report for comparison.
+- **Success requires attribution.** The health check must return HTTP 200 *and* echo the per-run token RepoReady passed to the process it started.
+- **Every terminal path produces a report**, including environment failures. An occupied port or an absent Docker daemon is reported as an environment limitation with the documentation review intact.
 
 Key locations:
 
-- `src/lib/analyzer.ts` — bounded repository analysis
+- `src/lib/analyzer.ts` — bounded analysis of any repository into typed signals
+- `src/lib/findings.ts` — evidence-gated finding rules
+- `src/lib/patch.ts` + `src/lib/diff.ts` — README rewriting and unified-diff generation
+- `src/lib/ai.ts` — GPT-5.6 planning and grounded wording refinement
 - `src/lib/command-runner.ts` — allowlisted, sanitized process execution
-- `src/lib/sample-runner.ts` — deterministic recovery and verification state machine
-- `src/lib/report-generator.ts` — classifications, metrics, findings, and patch
-- `src/lib/ai-enhancement.ts` — optional GPT-5.6 wording refinement
-- `src/lib/schemas.ts` — shared Zod contracts
+- `src/lib/sample-runner.ts` — executed verification state machine
+- `src/lib/review-runner.ts` — read-only public-repository review
+- `src/lib/report-generator.ts` — status, metrics, findings, and patch assembly
 - `fixtures/sample-repository` — deterministic executable fixture
-- `e2e/sample-workflow.spec.ts` — critical browser acceptance journey
 
 ## GPT-5.6 and Codex
 
-GPT-5.6 is optional and never sits on the success-critical path. To enable report-wording refinement, copy `.env.example` to `.env.local`, set `REPOREADY_ENABLE_AI=true`, and add `OPENAI_API_KEY` locally. RepoReady uses the OpenAI Responses API with model alias `gpt-5.6`, low reasoning effort, low text verbosity, strict JSON Schema output, `store: false`, a six-second timeout, and no demo-path retry. Only a sanitized deterministic report is sent; credential values and raw environment variables are not included. Missing credentials, timeouts, HTTP failures, invalid JSON, or failed validation retain the original report.
+### How GPT-5.6 is used
 
-The optional integration follows current official [GPT-5.6 model guidance](https://developers.openai.com/api/docs/guides/latest-model) and the [GPT-5.6 Sol model reference](https://developers.openai.com/api/docs/models/gpt-5.6-sol).
+GPT-5.6 has two jobs, both on the live path and both constrained by application code:
 
-Codex was used as the implementation agent for this hackathon build: it translated `docs/PRODUCT_SPEC.md` into the checkpoint plan, scaffolded the application and fixture, implemented the bounded runner and tests, and repeatedly executed the type, lint, unit, integration, browser, and build gates. Its OpenAI documentation workflow was also used to confirm the current Responses API and GPT-5.6 request shape. Product behavior remains deterministic and testable without Codex or an OpenAI credential at runtime.
+1. **Bounded recovery planning.** Given typed repository signals, the model returns an ordered list of *action identifiers from a fixed enum* plus a one-sentence rationale. It never emits a command string. RepoReady validates the plan with Zod, discards anything outside the allowlist, normalises dependency order, and re-inserts any action the repository's evidence requires. Both the plan and any enforced correction appear in the timeline.
+2. **Report wording.** The model receives the deterministic report — redacted, with evidence details truncated — and may rewrite the conclusion, qualification, and per-finding prose. It cannot touch status, category, severity, evidence, metrics, or the patch, may only reference finding IDs it was given, and its conclusion is rejected outright if it overclaims relative to the verdict (for example, claiming verification on an analysis-only review).
+
+Requests use the OpenAI Responses API with model `gpt-5.6`, low reasoning effort, low text verbosity, strict JSON Schema output, `store: false`, and a bounded timeout with no retry. Any failure — missing credential, HTTP error, timeout, invalid JSON, failed Zod validation, failed grounding check — falls back to the deterministic report and logs a diagnosable warning.
+
+Verify the live integration:
+
+```bash
+npm run verify:ai
+```
+
+This makes real Responses API calls and fails if GPT-5.6 does not return usable, grounded output. It is a gate, not a mock.
+
+### How Codex was used
+
+Codex was the implementation agent for this build, and the collaboration is recorded in the repository rather than described in the abstract:
+
+- **Planning.** Codex translated `docs/PRODUCT_SPEC.md` into the six-checkpoint plan in `docs/IMPLEMENTATION_PLAN.md`, including time budgets, risky assumptions, and an explicit "never sacrifice this" list. Each checkpoint records completed work, executed evidence, remaining work, and blockers as it went.
+- **Implementation.** Codex scaffolded the Next.js application, the Zod contract layer, the fixture with its ten deliberate onboarding defects, the allowlisted runner, the analyzer, the report engine, and the test suites.
+- **Verification loops.** Every checkpoint was closed only after Codex ran type checking, linting, unit tests, the Docker integration verification, and the Playwright journey. Checkpoint 6 records a real defect this loop caught: a PostgreSQL connection-reset race in the migration script, fixed with bounded retries scoped to transient errors only.
+- **Adversarial review.** A full audit pass (`docs/AUDIT.md`) was run against the finished build and found six blockers, including a false-success path where a foreign process on port 3001 could satisfy the health check, and a report generator whose findings were hardcoded prose. Every item was then fixed and re-verified; the audit and its resolution log are committed as part of the project.
+- **Documentation research.** Codex's OpenAI documentation workflow was used to confirm the current Responses API request shape and GPT-5.6 parameters.
+
+Product behaviour remains deterministic and fully testable without Codex or an OpenAI credential at runtime.
 
 ## Verification
 
-Run the local environment check first:
-
 ```bash
-npm run preflight
-```
-
-It verifies Node, Docker, Compose, required ports, and the repository credential scan. Then run the release checks:
-
-```bash
+npm run preflight     # Node, Docker, Compose, Git, required ports, credential scan
 npm run typecheck
 npm run lint
-npm run test
-npm run verify:sample
+npm run test          # unit and contract tests, no network, no Docker
+npm run verify:sample # real Docker + PostgreSQL execution, fails unless /health passes
+npm run verify:ai     # real GPT-5.6 Responses API calls (needs OPENAI_API_KEY)
 npx playwright install chromium
 npm run test:e2e
 npm run build
 ```
 
-`verify:sample` and `test:e2e` use real Docker/PostgreSQL resources and fail if the health check does not pass. Both commands clean up their isolated resources in `finally` blocks.
+`verify:sample` and `test:e2e` use real Docker resources and clean them up in `finally` blocks. Unit tests write to a temporary directory, never to the repository's demo history.
 
-The credential scan can also be run independently:
+The credential scan also runs standalone:
 
 ```bash
 npm run check:secrets
 ```
 
-Do not commit `.env`, `.env.local`, API keys, or generated `.repo-ready` job records; all are ignored by Git. `.env.example` contains only safe empty defaults.
+Do not commit `.env`, `.env.local`, API keys, or generated `.repo-ready` job records; all are ignored by Git.
 
 ## API and persistence
 
-- `POST /api/jobs` creates a sample job or validates an unsupported public GitHub URL.
-- `GET /api/jobs/:id` returns the persisted job, analysis, timeline, evidence, and report.
-- `POST /api/jobs/:id/run` executes the supported sample once and returns its completed state.
-- `.repo-ready/jobs/*.json` stores atomic local job records. Delete this directory only when you intentionally want to clear local demo history.
+- `POST /api/jobs` — creates a sample job (analyzed immediately) or queues a public GitHub review.
+- `GET /api/jobs/:id` — returns the persisted job plus a `stale` flag for runs whose process disappeared.
+- `POST /api/jobs/:id/run` — executes the sample or performs the read-only review. Rejects a second concurrent run with HTTP 409, and allows an explicit retry of a failed or interrupted job.
+- `.repo-ready/jobs/*.json` — atomic local job records, pruned to the most recent 100.
 
-The API is local-demo infrastructure: it has no authentication, multi-user authorization, queue, or distributed locking.
+The API is local-demo infrastructure: no authentication, no multi-user authorization, no queue.
 
 ## Troubleshooting
 
-- **Docker preflight fails:** start Docker Desktop or the Docker daemon and wait for `docker info` to succeed.
-- **A required port is occupied:** stop the process using `3001` or `55432`, then rerun `npm run preflight`. RepoReady reports the collision as an environment limitation rather than a repository defect.
-- **The PostgreSQL image is not cached:** the first run may take longer while Docker downloads `postgres:16-alpine`; later runs are normally well under two minutes.
+- **Docker preflight fails:** start Docker Desktop and wait for `docker info` to succeed. Without Docker, RepoReady still produces a full report classified `Environment incompatible`.
+- **A required port is occupied:** free `3001`, `55432`, or `3210`. RepoReady detects the collision before starting and reports it as an environment limitation, not a repository defect.
+- **Port 3000 is in use:** harmless. It is probed only as negative evidence; RepoReady marks that probe inconclusive and keeps the file-based port finding.
+- **The PostgreSQL image is not cached:** the first run pulls `postgres:16-alpine`; later runs complete in well under a minute.
 - **Playwright cannot find Chromium:** run `npx playwright install chromium`.
-- **npm installs a native package for the wrong OS:** remove any incorrect global `os`/`cpu` npm override, or perform a one-off install with `npm ci --os=<platform> --cpu=<architecture>`. The preflight warns when it detects a mismatched npm OS setting.
-- **A previous interrupted run left resources:** inspect `docker ps -a --filter name=rr_`. Normal runs automatically execute `docker compose down -v` and terminate the sample process.
-- **AI wording is unchanged:** this is expected unless both opt-in environment values are set and the API response passes strict validation. It never blocks verification.
+- **A previous interrupted run left resources:** inspect `docker ps -a --filter name=rr_`. Normal runs always execute `docker compose down -v`.
+- **AI wording is unchanged:** check the server log for a `RepoReady: GPT-5.6` warning explaining why (missing credential, timeout, or a rejected grounding check). Verification is never blocked by it.
 
 ## Limitations and deferred work
 
-This is intentionally a one-day, deterministic MVP:
-
-- Only the bundled sample repository can be executed. Public GitHub URLs receive an explicit unsupported result; there is no arbitrary cloning or execution.
-- The host process is controlled and allowlisted but is not a production-grade container sandbox. PostgreSQL itself runs in Docker.
-- Persistence is filesystem-backed and single-process; there is no authentication, queue, database, multi-tenant isolation, or distributed recovery.
-- A long-running local Next.js process is required. Serverless hosting and exposing a Docker socket to a hosted service are out of scope.
-- Private repositories, pull-request creation, live SSE/WebSocket logs, additional language ecosystems, advanced security scanning, historical comparison, and autonomous source repair are not implemented.
-- The real GPT-5.6 enhancer is implemented and schema-tested but the deterministic report remains the supported default because credentials and network latency cannot be assumed during judging.
-
-These boundaries preserve the complete acceptance path without adding P2 features or pretending unsupported repositories were verified.
+- Only the bundled sample is executed. Arbitrary public repositories receive a read-only static review with an explicit `analysis-only` badge; RepoReady never claims their setup works.
+- The executed path is allowlisted and sanitized but is not a production container sandbox. PostgreSQL itself runs in Docker.
+- Persistence is filesystem-backed and single-process. One verification runs at a time because the runner binds fixed host ports.
+- Analysis support targets Node.js repositories; other ecosystems are reported honestly as limited rather than guessed at.
+- Private repositories, pull-request creation, SSE/WebSocket streaming, additional language ecosystems, security scanning, historical comparison, and autonomous source repair are not implemented.

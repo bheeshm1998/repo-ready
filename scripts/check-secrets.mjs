@@ -34,10 +34,21 @@ export function scanForSecrets() {
 
   for (const relativePath of repositoryFiles()) {
     const absolutePath = path.join(projectRoot, relativePath);
-    const stats = statSync(absolutePath);
+    // A tracked file can be absent from the working tree (deleted but not yet committed).
+    let stats;
+    try {
+      stats = statSync(absolutePath);
+    } catch {
+      continue;
+    }
     if (!stats.isFile() || stats.size > 2_000_000) continue;
 
-    const buffer = readFileSync(absolutePath);
+    let buffer;
+    try {
+      buffer = readFileSync(absolutePath);
+    } catch {
+      continue;
+    }
     if (buffer.includes(0)) continue;
     const content = buffer.toString("utf8");
 

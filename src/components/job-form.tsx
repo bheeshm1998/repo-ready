@@ -64,7 +64,7 @@ export function JobForm() {
             disabled={pending !== null}
           />
           <button className="primary-button" type="submit" disabled={pending !== null || !url.trim()}>
-            <span>{pending === "github" ? "Checking…" : "Run onboarding check"}</span>
+            <span>{pending === "github" ? "Preparing review…" : "Run onboarding check"}</span>
             <ArrowIcon className="button-icon" />
           </button>
         </div>
@@ -79,7 +79,7 @@ export function JobForm() {
         <span className="sample-signal" aria-hidden="true"><span /></span>
         <span className="sample-copy">
           <strong>{pending === "sample" ? "Preparing sample…" : "Try sample repository"}</strong>
-          <small>Purpose-built Node.js app · deterministic results</small>
+          <small>Purpose-built Node.js app · executed and health-verified</small>
         </span>
         <ArrowIcon className="button-icon" />
       </button>

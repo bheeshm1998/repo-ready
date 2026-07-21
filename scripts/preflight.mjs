@@ -38,9 +38,21 @@ record("Docker daemon", docker.status === 0, docker.status === 0 ? `Engine ${doc
 const compose = run("docker", ["compose", "version", "--short"]);
 record("Docker Compose", compose.status === 0, compose.status === 0 ? `v${compose.stdout.trim()}` : (compose.stderr || compose.error?.message || "unavailable").trim());
 
-for (const port of [3001, 55432]) {
+const git = run("git", ["--version"]);
+record("Git", git.status === 0, git.status === 0 ? git.stdout.trim() : (git.stderr || git.error?.message || "unavailable").trim());
+
+// Required: the sample application port, its PostgreSQL host port, and the RepoReady demo port.
+for (const port of [3001, 55432, 3210]) {
   const available = await portIsAvailable(port);
   record(`Port ${port}`, available, available ? "available on 127.0.0.1" : "already in use");
+}
+
+// Advisory: port 3000 is only probed as negative evidence. An occupant makes that probe
+// inconclusive but never stops a run, so it is a warning rather than a failed check.
+if (!(await portIsAvailable(3000))) {
+  warnings.push(
+    "Port 3000 is in use. RepoReady probes it only to show that the sample's documented port is wrong; the run continues and reports the probe as inconclusive.",
+  );
 }
 
 let secretFindings = [];
